@@ -1,0 +1,175 @@
+name: CI
+on:
+  push:
+    branches:
+      - master
+      - main
+  pull_request:
+
+env:
+  RUST_TOOLCHAIN: stable
+  TOOLCHAIN_PROFILE: minimal
+
+jobs:
+  rustfmt:
+    name: Check Style
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout the code
+        uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: rustfmt
+      - name: Run cargo fmt
+        uses: actions-rs/cargo@v1
+        with:
+          command: fmt
+          args: --all -- --check
+
+  scripts:
+    name: Check Install & Launch Scripts
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout the code
+        uses: actions/checkout@v4
+      - name: Lint shell scripts
+        run: |
+          bash -n install.sh launch.sh
+          shellcheck -S warning install.sh launch.sh
+      - name: Parse PowerShell scripts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($file in @('install.ps1', 'launch.ps1')) {
+              $tokens = $null
+              $errors = $null
+              [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file), [ref]$tokens, [ref]$errors)
+              if ($errors.Count -gt 0) {
+                  $errors | ForEach-Object { Write-Error "$($file):$($_.Extent.StartLineNumber): $($_.Message)" }
+                  exit 1
+              }
+          }
+
+  clippy:
+    name: Run Clippy
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout the code
+        uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: clippy
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
+      - name: Run cargo clippy
+        uses: actions-rs/cargo@v1
+        with:
+          command: clippy
+          args: --locked --all-targets --all-features -- -D warnings -W clippy::pedantic -W clippy::nursery -W rust-2018-idioms
+
+  test:
+    name: Run Tests
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_DB: auto_backup_pgsql_to_ftp_test
+          POSTGRES_USER: loco
+          POSTGRES_PASSWORD: loco
+        ports:
+          - "55433:5432"
+        options: >-
+          --health-cmd "pg_isready -U loco"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      ftp:
+        image: delfer/alpine-ftp-server:latest
+        env:
+          USERS: "backup|backup|/home/backup"
+          MIN_PORT: "21000"
+          MAX_PORT: "21010"
+        ports:
+          - "2121:21"
+          - "21000-21010:21000-21010"
+
+    steps:
+      - name: Checkout the code
+        uses: actions/checkout@v4
+      - name: Install PostgreSQL 18 client tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-18
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
+      - name: Setup Node.js and build Vue frontend
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build & typecheck frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build
+      - name: Run cargo test
+        uses: actions-rs/cargo@v1
+        with:
+          command: test
+          args: --locked --all-features --all
+        env:
+          DATABASE_URL: postgres://loco:loco@127.0.0.1:55433/auto_backup_pgsql_to_ftp_test
+          BACKUP_SOURCE_DATABASE_URL: postgres://loco:loco@127.0.0.1:55433/auto_backup_pgsql_to_ftp_test
+          FTP_HOST: 127.0.0.1
+          FTP_PORT: "2121"
+          FTP_USERNAME: backup
+          FTP_PASSWORD: backup
+          FTP_REMOTE_DIR: /backups
+          FTP_ALLOW_INSECURE_PLAINTEXT: "true"
+      - name: Build binary & run Playwright E2E
+        working-directory: frontend
+        run: |
+          cargo build --locked
+          npx playwright install --with-deps chromium
+          npx playwright test
+        env:
+          DATABASE_URL: postgres://loco:loco@127.0.0.1:55433/auto_backup_pgsql_to_ftp_test
+          BACKUP_SOURCE_DATABASE_URL: postgres://loco:loco@127.0.0.1:55433/auto_backup_pgsql_to_ftp_test
+          FTP_HOST: 127.0.0.1
+          FTP_PORT: "2121"
+          FTP_USERNAME: backup
+          FTP_PASSWORD: backup
+          FTP_REMOTE_DIR: /backups
+          FTP_ALLOW_INSECURE_PLAINTEXT: "true"
+      - name: Upload Playwright failure traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: frontend/test-results

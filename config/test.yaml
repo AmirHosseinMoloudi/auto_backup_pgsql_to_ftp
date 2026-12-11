@@ -1,0 +1,80 @@
+# Loco configuration file (test)
+
+logger:
+  enable: false
+  pretty_backtrace: true
+  level: debug
+  format: compact
+
+server:
+  port: <%= get_env(name="PORT", default="5150") %>
+  binding: <%= get_env(name="BINDING", default="127.0.0.1") %>
+  host: http://localhost
+  middlewares:
+    fallback:
+      enable: false
+    spa:
+      enable: true
+      uri: "/"
+      path: "frontend/dist"
+      must_exist: true
+    limit_payload:
+      body_limit: 64kb
+    compression:
+      enable: true
+    secure_headers:
+      enable: true
+      preset: empty
+      overrides:
+        "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'"
+        "X-Content-Type-Options": "nosniff"
+        "X-Frame-Options": "DENY"
+        "Referrer-Policy": "no-referrer"
+
+workers:
+  mode: ForegroundBlocking
+
+database:
+  uri: <%= get_env(name="DATABASE_URL", default="postgres://loco:loco@localhost:55433/auto_backup_pgsql_to_ftp_test") %>
+  enable_logging: false
+  connect_timeout: <%= get_env(name="DB_CONNECT_TIMEOUT", default="500") %>
+  idle_timeout: <%= get_env(name="DB_IDLE_TIMEOUT", default="500") %>
+  min_connections: <%= get_env(name="DB_MIN_CONNECTIONS", default="1") %>
+  max_connections: <%= get_env(name="DB_MAX_CONNECTIONS", default="5") %>
+  auto_migrate: true
+  dangerously_truncate: true
+  dangerously_recreate: true
+
+scheduler:
+  output: stdout
+  jobs:
+    daily_postgres_backup:
+      run: "backup_postgres trigger:tick"
+      schedule: "0 * * * * *"
+      tags: ["backup"]
+
+settings:
+  dashboard:
+    admin_token: '<%= get_env(name="DASHBOARD_ADMIN_TOKEN", default="dev-admin-token-change-me") %>'
+    viewer_token: '<%= get_env(name="DASHBOARD_VIEWER_TOKEN", default="dev-viewer-token-change-me") %>'
+  backup:
+    label: '<%= get_env(name="BACKUP_LABEL", default="main") %>'
+    default_schedule: '<%= get_env(name="BACKUP_SCHEDULE", default="0 0 2 * * *") %>'
+    source_database_url: '<%= get_env(name="BACKUP_SOURCE_DATABASE_URL", default="postgres://loco:loco@localhost:55433") %>'
+    pg_dumpall_path: '<%= get_env(name="PG_DUMPALL_PATH", default="pg_dumpall") %>'
+    work_dir: '<%= get_env(name="BACKUP_WORK_DIR", default="/tmp") %>'
+    dump_timeout_secs: <%= get_env(name="BACKUP_DUMP_TIMEOUT_SECS", default="120") %>
+    keep_last: <%= get_env(name="BACKUP_KEEP_LAST", default="14") %>
+    ftp:
+      host: '<%= get_env(name="FTP_HOST", default="127.0.0.1") %>'
+      port: <%= get_env(name="FTP_PORT", default="2121") %>
+      username: '<%= get_env(name="FTP_USERNAME", default="backup") %>'
+      password: '<%= get_env(name="FTP_PASSWORD", default="backup") %>'
+      remote_dir: '<%= get_env(name="FTP_REMOTE_DIR", default="/backups") %>'
+      allow_insecure_plaintext: <%= get_env(name="FTP_ALLOW_INSECURE_PLAINTEXT", default="true") %>
+      passive_nat_workaround: <%= get_env(name="FTP_PASSIVE_NAT_WORKAROUND", default="true") %>
+      connect_timeout_secs: 5
+      upload_timeout_secs: <%= get_env(name="FTP_UPLOAD_TIMEOUT_SECS", default="60") %>
+      max_attempts: 3
+      retry_base_delay_secs: 1
+      retry_max_delay_secs: 2

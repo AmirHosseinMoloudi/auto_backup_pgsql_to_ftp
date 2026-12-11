@@ -1,0 +1,76 @@
+[workspace]
+
+[package]
+name = "auto_backup_pgsql_to_ftp"
+version = "0.1.0"
+edition = "2021"
+publish = false
+default-run = "auto_backup_pgsql_to_ftp-cli"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[workspace.dependencies]
+loco-rs = { version = "1.3", default-features = false }
+
+[dependencies]
+loco-rs = { workspace = true, features = [
+  "cli",
+  "with-db",
+  "worker",
+  "db-postgres",
+  "compression",
+  "generators",
+] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1" }
+tokio = { version = "1.45", default-features = false, features = [
+  "rt-multi-thread",
+  "macros",
+  "process",
+  "fs",
+  "io-util",
+  "sync",
+  "time",
+] }
+async-trait = { version = "0.1" }
+axum = { version = "0.8" }
+clap = { version = "4.6", features = ["derive"] }
+subtle = { version = "2" }
+tracing = { version = "0.1" }
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+migration = { path = "migration" }
+sea-orm = { version = "2.0", features = [
+  "sqlx-postgres",
+  "runtime-tokio-rustls",
+  "macros",
+] }
+chrono = { version = "0.4" }
+chrono-tz = { version = "0.9" }
+uuid = { version = "1.6", features = ["v4"] }
+suppaftp = { version = "13.1", features = ["tokio"] }
+tempfile = { version = "3" }
+sha2 = { version = "0.10" }
+hex = { version = "0.4" }
+url = { version = "2" }
+percent-encoding = { version = "2" }
+rand = { version = "0.9" }
+thiserror = { version = "2" }
+flate2 = { version = "1" }
+
+[[bin]]
+name = "auto_backup_pgsql_to_ftp-cli"
+path = "src/bin/main.rs"
+required-features = []
+
+[dev-dependencies]
+loco-rs = { workspace = true, features = ["testing-core"] }
+serial_test = { version = "3.1.1" }
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.32", features = ["signal"] }
+
+# Dependencies build without debug info. Your own crates keep it, so
+# breakpoints and backtraces in app code work as before; this roughly halves
+# the size of target/.
+[profile.dev.package."*"]
+debug = false
